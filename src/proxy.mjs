@@ -14,6 +14,16 @@ export function injectHTML(html,sourceURL) {
   if(/<head\b[^>]*>/i.test(html))return html.replace(/<head\b[^>]*>/i,m=>m+tag);
   return tag+html;
 }
+export function shouldInjectPage(host,requestURL) {
+  if(host==='mp.weixin.qq.com') {
+    try {
+      const url=new URL(requestURL,'https://mp.weixin.qq.com');
+      if(/^\/s(?:\/|$)/.test(url.pathname)||/^\/mp\/appmsg\/show\/?$/.test(url.pathname))return true;
+      return /^\/mp\/readtemplate\/?$/.test(url.pathname)&&(url.searchParams.get('t')==='pages/video_player_tmpl'||url.searchParams.get('action')==='mpvideo');
+    }catch{return false;}
+  }
+  return ['channels.weixin.qq.com','liteapp.weixin.qq.com'].includes(host);
+}
 export function createProxy({certificates,bridgeURL,bridgeSource,handleBridge,onInject=()=>{},onError=()=>{},upstream=https.request}) {
   const sockets=new Set();
   const parser=http.createServer((request,response)=>{
@@ -24,7 +34,7 @@ export function createProxy({certificates,bridgeURL,bridgeSource,handleBridge,on
     if(handleBridge(request,response,host))return;
     const headers=cleanHeaders(request.headers);
     headers.host=host;headers['accept-encoding']='identity';
-    const htmlHost=host==='channels.weixin.qq.com'||host==='liteapp.weixin.qq.com';
+    const htmlHost=shouldInjectPage(host,request.url);
     // Cached video HTML cannot receive a new script; make these requests fresh.
     if(htmlHost || (host==='res.wx.qq.com' && /finder|channels|liteapp/i.test(request.url))) {
       delete headers['if-none-match'];delete headers['if-modified-since'];
@@ -56,7 +66,8 @@ export function createProxy({certificates,bridgeURL,bridgeSource,handleBridge,on
           else if(encoding==='deflate')body=zlib.inflateSync(body,decodeOptions);
           else if(encoding && encoding!=='identity')throw new Error('未知压缩类型');
           const text=body.toString('utf8');
-          const modified=html?injectHTML(text,bridgeURL):(typeof bridgeSource==='function'?bridgeSource():bridgeSource)+'\n'+text;
+          const sourceURL=typeof bridgeURL==='function'?bridgeURL(host,request):bridgeURL;
+          const modified=html?injectHTML(text,sourceURL):(typeof bridgeSource==='function'?bridgeSource():bridgeSource)+'\n'+text;
           for(const key of ['content-length','content-encoding','etag','content-security-policy','content-security-policy-report-only','content-md5','digest'])delete outgoing[key];
           outgoing['cache-control']='no-store';outgoing['content-length']=Buffer.byteLength(modified);
           response.writeHead(status,outgoing);response.end(modified);onInject(host,html?'html':'script');

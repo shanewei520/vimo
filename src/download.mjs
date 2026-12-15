@@ -1,40 +1,41 @@
 import https from 'node:https';
-import dns from 'node:dns';
-import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { keystream, xorPrefix, isMP4 } from './isaac64.mjs';
 import { mediaURL, qualityURL, safeFilename, insideDirectory } from './media.mjs';
+import { lookup } from './network.mjs';
 
-const blocked=new net.BlockList();
-for(const [address,prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',3]]) blocked.addSubnet(address,prefix,'ipv4');
-const globalV6=new net.BlockList();globalV6.addSubnet('2000::',3,'ipv6');
-blocked.addSubnet('2001:db8::',32,'ipv6');
-export function publicAddress(address) {
-  const version=net.isIP(address);
-  return version===4?!blocked.check(address,'ipv4'):version===6 && globalV6.check(address,'ipv6')&&!blocked.check(address,'ipv6');
-}
-export function lookup(host,options,callback) {
-  dns.lookup(host,{all:true},(error,entries)=>{
-    if(error)return callback(error);
-    if(!entries.length || entries.some(x=>!publicAddress(x.address))) return callback(new Error('视频地址解析到了本地或保留网络，已拒绝'));
-    if(options?.all)return callback(null,entries);
-    callback(null,entries[0].address,entries[0].family);
-  });
+export { publicAddress, lookup } from './network.mjs';
+export function validateMediaResponse(status,headers={},article=false) {
+  const allowed=article?[200,206]:[200];
+  if(!allowed.includes(status))return `视频服务器返回 ${status}，请重新打开视频后重试`;
+  if(headers['content-encoding']&&headers['content-encoding']!=='identity')return '不支持压缩的视频响应';
+  if(!article)return '';
+  if(status===206){
+    const range=/^bytes 0-(\d+)\/(\d+)$/i.exec(String(headers['content-range']||'')),total=Number(headers['content-length']||0);
+    if(!range||!Number.isSafeInteger(total)||Number(range[2])!==total||Number(range[1])!==total-1)return '公众号视频服务器返回了不完整的文件范围';
+  }else if(headers['content-range'])return '公众号视频服务器返回了异常的响应范围';
+  return '';
 }
 export function openMedia(url,signal,platform='wechat',hops=0) {
   const safe=mediaURL(url,platform);
+  const article=platform==='wechat_article';
+  const headers={
+    'User-Agent':article?'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 MicroMessenger/8.0.50':'Mozilla/5.0',
+    'Referer':article?'https://mp.weixin.qq.com/':platform==='xiaohongshu'?'https://www.xiaohongshu.com/':'https://channels.weixin.qq.com/',
+    'Accept-Encoding':'identity',...(article?{'Accept':'video/mp4,video/*;q=0.9,*/*;q=0.8','Range':'bytes=0-'}:{}),
+  };
   return new Promise((resolve,reject)=>{
-    const req=https.get(safe,{lookup,signal,headers:{'User-Agent':'Mozilla/5.0','Referer':platform==='xiaohongshu'?'https://www.xiaohongshu.com/':'https://channels.weixin.qq.com/','Accept-Encoding':'identity'}},response=>{
+    const req=https.get(safe,{lookup,signal,headers},response=>{
       if([301,302,303,307,308].includes(response.statusCode)) {
         response.resume();
         if(hops>=3)return reject(new Error('视频地址重定向过多'));
         try{resolve(openMedia(new URL(response.headers.location,safe),signal,platform,hops+1));}catch(e){reject(e);}return;
       }
-      if(response.statusCode!==200){response.resume();reject(new Error(`视频服务器返回 ${response.statusCode}，请重新打开视频后重试`));return;}
-      if(response.headers['content-encoding'] && response.headers['content-encoding']!=='identity'){response.resume();reject(new Error('不支持压缩的视频响应'));return;}
+      const error=validateMediaResponse(response.statusCode,response.headers,article);
+      if(error){response.resume();reject(new Error(error));return;}
       resolve(response);
     });
     req.setTimeout(30000,()=>req.destroy(new Error('视频服务器响应超时')));
@@ -82,7 +83,8 @@ export async function saveVideo(feed,quality,job,directory,open=openMedia,extern
     }});
     await pipeline(response,progress,new MP4Decoder(feed.key,feed.encLimit),fs.createWriteStream(temporary,{flags:'wx',mode:0o600}),{signal});
     if(expected && job.bytes!==expected)throw new Error('下载不完整，请重试');
-    const base=safeFilename(feed.title,feed.id,quality);
+    const fallback=feed.platform==='wechat_article'?'公众号视频':feed.platform==='xiaohongshu'?'小红书视频':'视频号视频';
+    const base=safeFilename(feed.title,feed.id,quality,fallback);
     let filename=base;
     for(let i=0;;i++) {
       try{fs.linkSync(temporary,insideDirectory(directory,filename));break;}

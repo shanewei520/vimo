@@ -94,17 +94,19 @@ async function main() {
   if(action==='trust') {
     const {rootCert}=prepareCertificates();
     const keychain=path.join(os.homedir(),'Library/Keychains/login.keychain-db');
-    console.log('将向当前用户的登录钥匙串加入本机生成的证书。仅允许视频号相关的三个域名。');
+    console.log('将向当前用户的登录钥匙串加入本机生成的证书。仅允许视频号与公众号相关的四个微信域名。');
     const result=spawnSync('/usr/bin/security',['add-trusted-cert','-r','trustRoot','-k',keychain,rootCert],{stdio:'inherit'});
     if(result.status!==0) throw new Error('证书未安装；网络设置尚未修改。');
-    const verify=spawnSync('/usr/bin/security',['verify-cert','-c',path.join(DATA,'certs/channels.weixin.qq.com.crt'),'-c',rootCert,'-p','ssl','-s','channels.weixin.qq.com'],{stdio:'inherit'});
-    if(verify.status!==0)throw new Error('证书已加入钥匙串，但系统信任验证未通过；网络设置尚未修改。请在钥匙串中查看 Local Channels Saver 证书。');
+    for(const host of ['channels.weixin.qq.com','mp.weixin.qq.com']) {
+      const verify=spawnSync('/usr/bin/security',['verify-cert','-c',path.join(DATA,'certs',host+'.crt'),'-c',rootCert,'-p','ssl','-s',host],{stdio:'inherit'});
+      if(verify.status!==0)throw new Error('证书已加入钥匙串，但系统信任验证未通过；网络设置尚未修改。请在钥匙串中查看 Local Channels Saver 证书。');
+    }
     console.log('证书安装完成。');return;
   }
   if(action==='enable') {
     await preflight();
     const service=manager.enable();
-    console.log(`已启用 ${service} 的视频号分流。其他域名保持直连。请关闭视频号窗口，再重新打开。`);return;
+    console.log(`已启用 ${service} 的微信接入分流。其他域名保持直连。请完全退出微信，再重新打开。`);return;
   }
   if(action==='restore') {console.log(restoreNetwork(true)?'原有自动代理设置已恢复。':'没有待恢复的网络设置。');return;}
   if(action==='untrust') {

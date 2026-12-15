@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import forge from 'node-forge';
-import { DATA, HOSTS, CA_NAME } from './config.mjs';
+import { DATA, HOSTS, CA_NAME, CERT_HOSTS_VERSION } from './config.mjs';
 
 // Local X.509 generation without a system OpenSSL dependency.
 function keypair() {
@@ -21,7 +21,19 @@ function constraints() {
 }
 export function prepareCertificates(directory=DATA) {
   const dir=path.join(directory,'certs');fs.mkdirSync(dir,{recursive:true,mode:0o700});
-  const rootKey=path.join(dir,'root.key'),rootCert=path.join(dir,'root.crt');
+  const rootKey=path.join(dir,'root.key'),rootCert=path.join(dir,'root.crt'),hostsFile=path.join(dir,'hosts.json');
+  let savedHosts=null;
+  try{savedHosts=JSON.parse(fs.readFileSync(hostsFile,'utf8'));}catch{}
+  const sameHosts=JSON.stringify(savedHosts?.hosts)===JSON.stringify(HOSTS)&&savedHosts?.version===CERT_HOSTS_VERSION;
+  if(fs.existsSync(rootCert)&&fs.existsSync(rootKey)&&!sameHosts) {
+    // The root certificate's name constraints include every intercepted host.
+    // Keep a copy of an older root so it can be removed from trust on uninstall.
+    const old=new crypto.X509Certificate(fs.readFileSync(rootCert));
+    const retired=path.join(dir,`retired-root-${old.fingerprint.replaceAll(':','')}.crt`);
+    if(!fs.existsSync(retired))fs.copyFileSync(rootCert,retired);
+    fs.rmSync(rootCert,{force:true});fs.rmSync(rootKey,{force:true});
+    for(const host of new Set([...(savedHosts?.hosts||[]),...HOSTS]))for(const ext of ['crt','key'])fs.rmSync(path.join(dir,host+'.'+ext),{force:true});
+  }
   if(!fs.existsSync(rootCert)||!fs.existsSync(rootKey)) {
     const keys=keypair(),cert=certificate(keys,365);
     cert.setSubject([{name:'commonName',value:`${CA_NAME} ${crypto.randomBytes(4).toString('hex')}`},{name:'organizationName',value:'Personal local utility'}]);
@@ -30,6 +42,7 @@ export function prepareCertificates(directory=DATA) {
     cert.sign(keys.privateKey,forge.md.sha256.create());
     fs.writeFileSync(rootKey,keys.pem,{mode:0o600});fs.writeFileSync(rootCert,forge.pki.certificateToPem(cert),{mode:0o600});
   }
+  fs.writeFileSync(hostsFile,JSON.stringify({version:CERT_HOSTS_VERSION,hosts:HOSTS},null,2),{mode:0o600});
   const root=new crypto.X509Certificate(fs.readFileSync(rootCert));
   if(Date.parse(root.validTo)<=Date.now()+86400000)throw new Error('本机证书已到期或即将到期，请移除证书后重新完成首次设置。');
   const ca=forge.pki.certificateFromPem(fs.readFileSync(rootCert,'utf8'));

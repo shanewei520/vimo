@@ -14,6 +14,7 @@ import { saveVideo } from './download.mjs';
 import { networkStatus, restoreNetwork, enableNetwork, certificateTrusted, setupWechat, untrustCertificate } from './platform.mjs';
 import { createExtensionGateway } from './extension-gateway.mjs';
 import { createLinkQueue } from './xiaohongshu-link.mjs';
+import { resolveWechatArticle, buildArticleFeed } from './wechat-article.mjs';
 
 const exec=promisify(execFile);
 function json(response,status,data) {
@@ -35,7 +36,8 @@ function saveHistory(file,jobs) {
 export async function createApplication(options={}) {
   const data=options.data||DATA, downloads=options.downloads||path.join(os.homedir(),'Downloads','视频号');
   const xhsDownloads=options.xhsDownloads||(options.downloads?path.join(options.downloads,'小红书'):path.join(os.homedir(),'Desktop','小红书视频'));
-  const directoryFor=job=>job.platform==='xiaohongshu'?xhsDownloads:downloads;
+  const articleDownloads=options.articleDownloads||(options.downloads?path.join(options.downloads,'公众号视频'):path.join(os.homedir(),'Downloads','公众号视频'));
+  const directoryFor=job=>job.platform==='xiaohongshu'?xhsDownloads:job.platform==='wechat_article'?articleDownloads:downloads;
   const appPort=options.appPort??APP_PORT, proxyPort=options.proxyPort??PROXY_PORT;
   fs.mkdirSync(data,{recursive:true,mode:0o700});
   const tokenFile=path.join(data,'session-token');
@@ -44,17 +46,23 @@ export async function createApplication(options={}) {
   if(!token){token=crypto.randomBytes(24).toString('hex');fs.writeFileSync(tokenFile,token,{mode:0o600});}
   const bridgePath=BRIDGE_BASE+token+'/';
   const origin=`http://127.0.0.1:${appPort}`, manager=`${origin}/dashboard`;
-  const bridgeURL=`https://channels.weixin.qq.com${bridgePath}bridge.js`;
-  function loadBridge() {
-    const source=fs.readFileSync(path.join(ROOT,'public/bridge.js'),'utf8');
-    const revision=crypto.createHash('sha256').update(source).update(manager).digest('hex').slice(0,16);
-    return {revision,source:source.replace('__LOCAL_CHANNELS_CONFIG__',JSON.stringify({base:`https://channels.weixin.qq.com${bridgePath}`,token,manager,revision}))};
+  const bridgeURL=host=>host==='mp.weixin.qq.com'?`https://mp.weixin.qq.com${bridgePath}article-bridge.js`:`https://channels.weixin.qq.com${bridgePath}bridge.js`;
+  function loadBridge(kind='channels') {
+    const channels=fs.readFileSync(path.join(ROOT,'public/bridge.js'),'utf8');
+    const parser=fs.readFileSync(path.join(ROOT,'extension/xiaohongshu/article-parser.js'),'utf8');
+    const article=fs.readFileSync(path.join(ROOT,'public/article-bridge.js'),'utf8');
+    const revision=crypto.createHash('sha256').update(channels).update(parser).update(article).update(manager).digest('hex').slice(0,16);
+    if(kind==='article') {
+      const source=parser+'\n'+article.replace('__LOCAL_ARTICLE_CONFIG__',JSON.stringify({base:`https://mp.weixin.qq.com${bridgePath}`,token,manager,revision}));
+      return {revision,source};
+    }
+    return {revision,source:channels.replace('__LOCAL_CHANNELS_CONFIG__',JSON.stringify({base:`https://channels.weixin.qq.com${bridgePath}`,token,manager,revision}))};
   }
   const {contexts,rootCert}=options.certificates||(fs.existsSync(path.join(data,'certs/root.crt'))?prepareCertificates(data):{contexts:new Map(),rootCert:path.join(data,'certs/root.crt')});
   const historyFile=path.join(data,'history.json');
   const feeds=new Map(), jobs=loadHistory(historyFile), queue=[], running=new Map();
   const gateway=createExtensionGateway(data),libraryFile=path.join(data,'library.json'),library=new Map();
-  try{for(const item of JSON.parse(fs.readFileSync(libraryFile,'utf8')))if(item.id&&['wechat','xiaohongshu'].includes(item.platform))library.set(String(item.id),item);}catch{}
+  try{for(const item of JSON.parse(fs.readFileSync(libraryFile,'utf8')))if(item.id&&['wechat','xiaohongshu','wechat_article'].includes(item.platform))library.set(String(item.id),item);}catch{}
   function viewed(id){const feed=feeds.get(String(id));if(!feed)return;const old=library.get(feed.id);library.delete(feed.id);library.set(feed.id,{...publicFeed(feed),firstSeenAt:old?.firstSeenAt||new Date().toISOString(),lastSeenAt:new Date().toISOString()});while(library.size>500)library.delete(library.keys().next().value);}
   function saveLibrary(){fs.writeFileSync(libraryFile+'.tmp',JSON.stringify([...library.values()]),{mode:0o600});fs.renameSync(libraryFile+'.tmp',libraryFile);}
   let active=0, lastPageAt=null, lastInjectedAt=null, currentRecognized=false, injectedCount=0, lastError='', closing=false, lastDiagnostics={};
@@ -80,7 +88,7 @@ export async function createApplication(options={}) {
     if(jobs.filter(j=>!['done','failed'].includes(j.status)).length>=20)throw new Error('下载队列已满，请等待当前任务完成');
     // Validate the quality before creating a queue entry.
     if(quality && quality!=='original'&&!feed.specs.some(s=>s.fileFormat===quality))throw new Error('页面未提供这个清晰度');
-    const job={id:crypto.randomUUID(),feedId:feed.id,platform:feed.platform||'wechat',title:feed.title,author:feed.author,quality,status:'queued',bytes:0,total:0,createdAt:new Date().toISOString()};
+    const job={id:crypto.randomUUID(),feedId:feed.id,platform:feed.platform||'wechat',...(feed.videoId?{videoId:feed.videoId}:{}),title:feed.title,author:feed.author,quality,status:'queued',bytes:0,total:0,createdAt:new Date().toISOString()};
     jobs.push(job);queue.push({feed:{...feed},quality,job});
     while(jobs.length>120){const i=jobs.findIndex(x=>['done','failed'].includes(x.status));if(i<0)break;jobs.splice(i,1);}
     saveHistory(historyFile,jobs);pump();return job;
@@ -93,12 +101,18 @@ export async function createApplication(options={}) {
     running.set(job.id,{controller,task});
     pump();
   }
-  function storeXhs(feed){
+  function storeFeed(feed){
     preserveStats(feed);
     feeds.delete(feed.id);feeds.set(feed.id,feed);viewed(feed.id);saveLibrary();
     while(feeds.size>200)feeds.delete(feeds.keys().next().value);
     return feed;
   }
+  function rememberFeed(feed){
+    preserveStats(feed);feeds.delete(feed.id);feeds.set(feed.id,feed);
+    while(feeds.size>200)feeds.delete(feeds.keys().next().value);
+    return feed;
+  }
+  const storeXhs=feed=>storeFeed(feed);
   const linkQueue=createLinkQueue({resolve:options.resolveNoteLink,onFeed:feed=>enqueue(storeXhs(feed),'')});
   function preserveStats(feed){
     const old=feeds.get(feed.id)?.stats||library.get(feed.id)?.stats;
@@ -113,11 +127,24 @@ export async function createApplication(options={}) {
     if(route==='restore-network')return {ok:true,restored:restoreNetwork(true)};
     if(route==='remove-certificate'){untrustCertificate(data);contexts.clear();return {ok:true};}
     if(route==='xiaohongshu/link')return linkQueue.create(payload.url);
+    if(route==='wechat-article/link') {
+      const resolved=await resolveWechatArticle(payload.url,{open:options.openArticle});
+      if(!resolved.videos.length)throw new Error('文章中没有找到可直接下载的视频；视频号嵌入内容请在微信视频号中下载');
+      const video=resolved.videos.find(item=>item.videoId===payload.videoId)||resolved.videos[0];
+      const feed=storeFeed(normalizeFeed(buildArticleFeed(resolved.articleUrl,video)));
+      return {job:enqueue(feed,''),feedId:feed.id,videoCount:resolved.videos.length};
+    }
     if(route==='capture') {
       if(!Array.isArray(payload.feeds)||payload.feeds.length>100)throw new Error('视频列表无效');
       const accepted=[],rejected=[];
       for(const raw of payload.feeds) {
-        try{const feed=preserveStats(normalizeFeed({...raw,platform:'wechat'}));if(!feed.id)throw new Error('缺少视频标识');feeds.delete(feed.id);feeds.set(feed.id,feed);accepted.push(feed.id);}catch(e){rejected.push(e.message);}
+        try{
+          const incoming=raw?.platform==='wechat_article'?raw:{...raw,platform:'wechat'};
+          const feed=rememberFeed(normalizeFeed(incoming));
+          if(!feed.id)throw new Error('缺少视频标识');
+          if(feed.platform==='wechat_article'&&!/^mp:[a-f0-9]{24}$/.test(feed.id))throw new Error('无效的公众号视频标识');
+          accepted.push(feed.id);
+        }catch(e){rejected.push(e.message);}
       }
       while(feeds.size>100)feeds.delete(feeds.keys().next().value);
       lastPageAt=Date.now();return {accepted,rejected};
@@ -130,10 +157,10 @@ export async function createApplication(options={}) {
     }
     if(route==='download') {const feed=feeds.get(String(payload.id));if(!feed)throw new Error('视频信息已失效，请回到原平台重新播放');return enqueue(feed,String(payload.quality||''));}
     if(route==='job') {const job=jobs.find(j=>j.id===payload.id);if(!job)throw new Error('未找到下载任务');return job;}
-    if(route==='jobs')return {jobs:jobs.map(job=>({id:job.id,feedId:job.feedId,quality:job.quality,status:job.status,bytes:job.bytes,total:job.total,filename:job.filename,error:job.error,exists:job.status==='done'?fileExists(job):undefined}))};
+    if(route==='jobs')return {jobs:jobs.map(job=>({id:job.id,feedId:job.feedId,platform:job.platform,...(job.videoId?{videoId:job.videoId}:{}),quality:job.quality,status:job.status,bytes:job.bytes,total:job.total,filename:job.filename,error:job.error,exists:job.status==='done'?fileExists(job):undefined}))};
     if(route==='extensions/code')return gateway.createCode();
     if(route==='extensions/revoke')return gateway.revoke();
-    if(route==='open-folder') {const directory=payload.platform==='xiaohongshu'?xhsDownloads:downloads;fs.mkdirSync(directory,{recursive:true,mode:0o700});await openPath(directory);return {ok:true};}
+    if(route==='open-folder') {const directory=payload.platform==='xiaohongshu'?xhsDownloads:payload.platform==='wechat_article'?articleDownloads:downloads;fs.mkdirSync(directory,{recursive:true,mode:0o700});await openPath(directory);return {ok:true};}
     if(route==='reveal') {
       const job=jobs.find(j=>j.id===payload.id&&j.status==='done');if(!job)throw new Error('文件尚未下载完成');
       const file=insideDirectory(directoryFor(job),job.filename);if(!fs.existsSync(file))throw new Error('文件已被移动或删除');
@@ -154,8 +181,9 @@ export async function createApplication(options={}) {
       response.writeHead(204);response.end();return true;
     }
     const route=url.pathname.slice(bridgePath.length);
-    if(route==='bridge.js'&&request.method==='GET') {
-      response.writeHead(200,{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});response.end(loadBridge().source);return true;
+    if(['bridge.js','article-bridge.js'].includes(route)&&request.method==='GET') {
+      const kind=route==='article-bridge.js'?'article':'channels';
+      response.writeHead(200,{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});response.end(loadBridge(kind).source);return true;
     }
     if(request.method!=='POST'||!constantEqual(request.headers['x-local-token'],token)) {json(response,403,{error:'本地会话验证失败，请重新打开视频页面'});return true;}
     if(!['capture','heartbeat','download','job','jobs'].includes(route)){json(response,404,{error:'Not found'});return true;}
@@ -181,12 +209,18 @@ export async function createApplication(options={}) {
         if(route==='heartbeat'){json(response,200,{ok:true});return;}
         if(route==='link-next'){json(response,200,{task:linkQueue.claim(request.headers['x-extension-id'])});return;}
         if(route==='link-result'){json(response,200,linkQueue.complete(request.headers['x-extension-id'],payload));return;}
-        if(route==='state'){json(response,200,{jobs:displayedJobs().filter(j=>j.platform==='xiaohongshu').map(j=>({...j,exists:j.status==='done'?fileExists(j):undefined})),downloads:xhsDownloads});return;}
+        if(route==='state'){json(response,200,{jobs:displayedJobs().filter(j=>['xiaohongshu','wechat_article'].includes(j.platform)).map(j=>({...j,exists:j.status==='done'?fileExists(j):undefined})),downloads:xhsDownloads,articleDownloads});return;}
         if(['capture','download'].includes(route)){
           const feed=normalizeFeed({...payload.feed,platform:'xiaohongshu'});
           if(!/^xhs:[a-zA-Z0-9_-]{6,100}$/.test(feed.id))throw new Error('无效的小红书笔记标识');
           storeXhs(feed);
           json(response,200,route==='download'?enqueue(feed,String(payload.quality||'')):{ok:true,id:feed.id});return;
+        }
+        if(['article-capture','article-download'].includes(route)){
+          const feed=normalizeFeed({...payload.feed,platform:'wechat_article'});
+          if(!/^mp:[a-f0-9]{24}$/.test(feed.id))throw new Error('无效的公众号视频标识');
+          storeFeed(feed);
+          json(response,200,route==='article-download'?enqueue(feed,String(payload.quality||'')):{ok:true,id:feed.id});return;
         }
         json(response,404,{error:'Not found'});return;
       }
@@ -201,7 +235,7 @@ export async function createApplication(options={}) {
         const route=url.pathname.slice(5);
         if(route==='state'&&request.method==='GET') {
           const network=getNetwork();
-          json(response,200,{version:RELEASE_VERSION,platform:process.platform,downloads,downloadDirectories:{wechat:downloads,xiaohongshu:xhsDownloads},extensions:gateway.status(),proxy:network,pageConnected:!!lastPageAt&&Date.now()-lastPageAt<20000,lastPageAt,lastInjectedAt,injectedCount,currentRecognized,lastError,
+          json(response,200,{version:RELEASE_VERSION,platform:process.platform,downloads,downloadDirectories:{wechat:downloads,xiaohongshu:xhsDownloads,wechat_article:articleDownloads},extensions:gateway.status(),proxy:network,pageConnected:!!lastPageAt&&Date.now()-lastPageAt<20000,lastPageAt,lastInjectedAt,injectedCount,currentRecognized,lastError,
             linkTasks:linkQueue.list(),feeds:[...feeds.values()].reverse().map(publicFeed),library:[...library.values()].reverse().map(item=>({...item,available:feeds.has(item.id)})),jobs:displayedJobs().map(j=>({...j,exists:j.status==='done'?fileExists(j):undefined})),active,certificate:rootCert,diagnostics:lastDiagnostics});return;
         }
         if(request.method==='POST') {
@@ -248,7 +282,7 @@ export async function createApplication(options={}) {
   app.on('clientError',(_e,s)=>s.destroy());
   const listen=(server,port)=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
   try{await listen(proxy.server,proxyPort);await listen(app,appPort);}catch(e){await proxy.close();throw e;}
-  return {app,proxy,token,downloads,feeds,jobs,origin,async close(){closing=true;for(const {job}of queue){job.status='failed';job.error='下载已停止';}queue.length=0;for(const {controller}of running.values())controller.abort();await Promise.all([...running.values()].map(x=>x.task));app.closeAllConnections();await Promise.all([new Promise(r=>app.close(r)),proxy.close()]);}};
+  return {app,proxy,token,bridgePath,downloads,xhsDownloads,articleDownloads,feeds,jobs,origin,async close(){closing=true;for(const {job}of queue){job.status='failed';job.error='下载已停止';}queue.length=0;for(const {controller}of running.values())controller.abort();await Promise.all([...running.values()].map(x=>x.task));app.closeAllConnections();await Promise.all([new Promise(r=>app.close(r)),proxy.close()]);}};
 }
 
 async function main() {
@@ -263,11 +297,11 @@ async function main() {
   application=await createApplication({onShutdown:shutdown});
   fs.writeFileSync(path.join(DATA,'server.pid'),String(process.pid),{mode:0o600});
   process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);
-  let setupMessage='首次使用请在后台「工具与连接」点击「设置视频号接入」。';
+  let setupMessage='首次使用请在后台「工具与连接」点击「启用微信接入」。';
   try {
     if(!certificateTrusted())throw new Error('证书尚未受信任');
     try{enableNetwork();setupMessage='本机证书已受信任，视频号分流已启用。';}catch(e){setupMessage='视频号分流未启用：'+e.message;}
   }catch{}
-  console.log(`本地管理页：${LOCAL_ORIGIN}\n保存位置：${application.downloads}\n${setupMessage}\n关闭时会尝试恢复由本工具设置的代理。按 Ctrl+C 停止。`);
+  console.log(`本地管理页：${LOCAL_ORIGIN}\n保存位置：${application.downloads}、${application.articleDownloads}\n${setupMessage}\n关闭时会尝试恢复由本工具设置的代理。按 Ctrl+C 停止。`);
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{console.error(e.code==='EADDRINUSE'?`端口已被占用。若已启动，请访问 ${LOCAL_ORIGIN}`:e.message);process.exitCode=1;});

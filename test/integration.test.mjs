@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
@@ -44,6 +45,16 @@ test('root CA cannot authenticate an unrelated domain',()=>{
   openssl(['req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=unrelated.example','-keyout',key,'-out',csr]);
   openssl(['x509','-req','-in',csr,'-CA',certificates.rootCert,'-CAkey',path.join(temporary,'certs/root.key'),'-CAserial',path.join(temporary,'certs/root.srl'),'-CAcreateserial','-days','1','-extfile',config,'-out',crt]);
   assert.throws(()=>openssl(['verify','-CAfile',certificates.rootCert,crt]),error=>/permitted subtree violation/.test(String(error.stdout)+String(error.stderr)));
+});
+test('upgrading certificate hosts retires the old root and creates the article host leaf',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vimo-cert-migration-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const old=prepareCertificates(dir),oldRoot=fs.readFileSync(old.rootCert);
+  fs.unlinkSync(path.join(dir,'certs/hosts.json'));
+  const next=prepareCertificates(dir),retired=fs.readdirSync(path.join(dir,'certs')).filter(name=>/^retired-root-[a-fA-F0-9]+\.crt$/i.test(name));
+  assert.equal(retired.length,1);assert.deepEqual(fs.readFileSync(path.join(dir,'certs',retired[0])),oldRoot);
+  assert.notDeepEqual(fs.readFileSync(next.rootCert),oldRoot);assert.ok(next.contexts.has('mp.weixin.qq.com'));
+  const leaf=new crypto.X509Certificate(fs.readFileSync(path.join(dir,'certs/mp.weixin.qq.com.crt')));
+  assert.equal(leaf.checkIssued(new crypto.X509Certificate(fs.readFileSync(next.rootCert))),true);
 });
 test('HTTPS proxy injects compressed video HTML and refuses unrelated hosts',async t=>{
   let observed;

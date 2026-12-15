@@ -22,8 +22,8 @@ files:
   - THIRD_PARTY_NOTICES.md
   - LICENSE.isaac64
 extraResources:
-  - from: dist/xiaohongshu-extension-1.1.1.zip
-    to: downloads/xiaohongshu-extension-1.1.1.zip
+  - from: dist/xiaohongshu-extension-1.2.0.zip
+    to: downloads/xiaohongshu-extension-1.2.0.zip
 mac:
   category: public.app-category.utilities
   minimumSystemVersion: '13.0'

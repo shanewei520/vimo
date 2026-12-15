@@ -19,10 +19,10 @@ export const restoreNetwork=interactive=>{try{return manager.restore(interactive
 export const enableNetwork=()=>{try{return manager.enable();}finally{cachedAt=0;}};
 const run=(file,args)=>execFileSync(file,args,{encoding:'utf8',windowsHide:true,timeout:120000});
 export function certificateTrusted(data=DATA) {
-  const root=path.join(data,'certs/root.crt'),leaf=path.join(data,'certs/channels.weixin.qq.com.crt');
+  const root=path.join(data,'certs/root.crt');
   if(!fs.existsSync(root))return false;
   try {
-    if(process.platform==='darwin')run('/usr/bin/security',['verify-cert','-c',leaf,'-c',root,'-p','ssl','-s','channels.weixin.qq.com']);
+    if(process.platform==='darwin')for(const host of ['channels.weixin.qq.com','mp.weixin.qq.com'])run('/usr/bin/security',['verify-cert','-c',path.join(data,'certs',host+'.crt'),'-c',root,'-p','ssl','-s',host]);
     else if(process.platform==='win32') {
       const thumbprint=new crypto.X509Certificate(fs.readFileSync(root)).fingerprint.replaceAll(':','');
       run('certutil.exe',['-user','-store','Root',thumbprint]);
@@ -39,18 +39,21 @@ export function trustCertificate(data=DATA) {
 }
 export function untrustCertificate(data=DATA) {
   restoreNetwork(true);
-  const root=path.join(data,'certs/root.crt');
-  if(!fs.existsSync(root))return;
-  const hash=new crypto.X509Certificate(fs.readFileSync(root)).fingerprint.replaceAll(':','');
+  const directory=path.join(data,'certs'),root=path.join(directory,'root.crt');
+  const roots=[root,...(fs.existsSync(directory)?fs.readdirSync(directory).filter(name=>/^retired-root-[a-fA-F0-9]+\.crt$/i.test(name)).map(name=>path.join(directory,name)):[])].filter(file=>fs.existsSync(file));
+  if(!roots.length)return;
   const remove=(file,args)=>{try{run(file,args);}catch(error){
     const missing=process.platform==='darwin'?error.status===44:/0x80092004/i.test(String(error.stdout)+String(error.stderr));
     if(!missing)throw error;
   }};
-  if(process.platform==='win32')remove('certutil.exe',['-user','-delstore','Root',hash]);
-  else if(process.platform==='darwin') {
-    remove('/usr/bin/security',['remove-trusted-cert',root]);
-    remove('/usr/bin/security',['delete-certificate','-Z',hash,path.join(os.homedir(),'Library/Keychains/login.keychain-db')]);
-  }else unsupported();
+  for(const cert of roots){
+    const hash=new crypto.X509Certificate(fs.readFileSync(cert)).fingerprint.replaceAll(':','');
+    if(process.platform==='win32')remove('certutil.exe',['-user','-delstore','Root',hash]);
+    else if(process.platform==='darwin') {
+      remove('/usr/bin/security',['remove-trusted-cert',cert]);
+      remove('/usr/bin/security',['delete-certificate','-Z',hash,path.join(os.homedir(),'Library/Keychains/login.keychain-db')]);
+    }else unsupported();
+  }
   fs.rmSync(path.join(data,'certs'),{recursive:true,force:true});
 }
 export function setupWechat(data=DATA) {

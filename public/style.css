@@ -102,3 +102,10 @@
 #top .hero-description{margin-top:28px}
 #top .hero-actions{margin-top:40px}
 @media(max-width:560px){#top .hero-platforms{margin-bottom:26px}#top .hero-description{margin-top:24px}#top .hero-actions{margin-top:34px}}
+
+
+/* Official Account support in platform labels. */
+.platform-article-icon{flex-shrink:0;display:block}
+.hero-platforms{flex-wrap:wrap;row-gap:12px}
+.tool-panel>.platform-tag{flex-wrap:wrap;row-gap:4px;line-height:1.45}
+@media(max-width:560px){.hero-platforms{gap:14px 18px}.platform-article-icon{width:28px;height:28px}}

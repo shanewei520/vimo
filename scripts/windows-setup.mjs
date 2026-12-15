@@ -34,7 +34,7 @@ export function createWindowsNetworkManager({data=DATA, reader=()=>wininet('read
     const before=reader();
     if(isOurs(before))return 'Windows 当前用户';
     if((before.flags&2)||((before.flags&4)&&before.pac!==pacURL))throw new Error('检测到 Clash/VPN 或其他代理，请先退出其系统代理模式。现有设置没有改动。');
-    if(fs.existsSync(backupPath))throw new Error('存在尚未恢复的代理备份，请先点击「恢复视频号分流」。');
+    if(fs.existsSync(backupPath))throw new Error('存在尚未恢复的代理备份，请先点击「恢复网络设置」。');
     const applied={...before,flags:5,pac:pacURL};
     fs.mkdirSync(data,{recursive:true,mode:0o700});
     fs.writeFileSync(backupPath,JSON.stringify({before,applied},null,2),{mode:0o600});

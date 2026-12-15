@@ -45,4 +45,9 @@ test('extension opens only requested notes, keeps background extraction availabl
   assert.equal((await send({type:'LINK_CONTEXT'},noteSender)).data.requested,true);
   assert.equal((await send({type:'CAPTURE',feed:raw},noteSender)).ok,true);
   assert.ok(routes.includes('/extension/link-result'));assert.deepEqual(actions.at(-1),['remove',42]);assert.equal(session['link:42'],undefined);
+  const articleUrl='https://mp.weixin.qq.com/s?__biz=MzA1&mid=42&idx=1&sn=abc123';
+  const articleSender={...sender,tab:{id:43},url:articleUrl};
+  const articleFeed={...raw,platform:'wechat_article',articleUrl,videoId:'wxv_4826684625689346048',variants:{10002:'https://mpvideo.qpic.cn/a.f10002.mp4'},specs:[{fileFormat:'10002',width:1920,height:1080,label:'超清'}]};
+  assert.equal((await send({type:'ARTICLE_CAPTURE',feed:articleFeed},articleSender)).ok,true);
+  assert.ok(routes.includes('/extension/article-capture'));
 });

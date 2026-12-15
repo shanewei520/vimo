@@ -55,7 +55,7 @@ async function start() {
   tray=new Tray(icon);tray.setToolTip('视频下载助手 · 本地服务运行中');
   tray.setContextMenu(Menu.buildFromTemplate([
     {label:'打开下载后台',click:()=>shell.openExternal(origin+'/dashboard')},
-    {label:'小红书插件安装教程',click:()=>shell.openExternal(origin+'/#install-xiaohongshu')},
+    {label:'浏览器插件安装教程',click:()=>shell.openExternal(origin+'/#install-xiaohongshu')},
     {label:'打开运行数据',click:()=>shell.openPath(app.getPath('userData'))},
     {type:'separator'},
     {label:'恢复视频号分流',click:()=>{try{restoreNetwork(true);dialog.showMessageBox({message:'视频号分流已恢复。小红书下载可继续使用。'});}catch(e){dialog.showErrorBox('恢复未完成',e.message);}}},

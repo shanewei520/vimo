@@ -27,9 +27,15 @@ async function backend(route,payload={}){
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   if(sender.id!==chrome.runtime.id)return false;
   const ownPopup=!sender.tab&&sender.url?.startsWith(chrome.runtime.getURL(''));
-  const noteTab=sender.tab&&sender.url?.startsWith('https://www.xiaohongshu.com/');
+  const senderUrl=sender.url||'',tabUrl=sender.tab?.url||'';
+  const noteTab=!!sender.tab&&(senderUrl.startsWith('https://www.xiaohongshu.com/')||tabUrl.startsWith('https://www.xiaohongshu.com/'));
+  const articlePage=/^https:\/\/mp\.weixin\.qq\.com\/(?:s(?:[\/?#]|$)|mp\/appmsg\/show(?:[\/?#]|$))/.test(senderUrl)
+    ||/^https:\/\/mp\.weixin\.qq\.com\/(?:s(?:[\/?#]|$)|mp\/appmsg\/show(?:[\/?#]|$))/.test(tabUrl);
+  const articlePlayer=/^https:\/\/mp\.weixin\.qq\.com\/mp\/readtemplate\/?(?:[?#]|$)/.test(senderUrl)
+    ||/^https:\/\/mp\.weixin\.qq\.com\/mp\/readtemplate\/?(?:[?#]|$)/.test(tabUrl);
+  const articleTab=!!sender.tab&&(articlePage||articlePlayer);
   const localTab=sender.tab&&/^http:\/\/(?:127\.0\.0\.1|localhost):19865\/dashboard\/?(?:[?#]|$)/.test(sender.url||'');
-  if(!ownPopup&&!noteTab&&!localTab)return false;
+  if(!ownPopup&&!noteTab&&!articleTab&&!localTab)return false;
   (async()=>{
     if(message.type==='CHECK_LINKS'&&localTab){await checkLinks();return {ok:true};}
     if(message.type==='LINK_CONTEXT'&&noteTab){const key='link:'+sender.tab.id;return {requested:!!(await chrome.storage.session.get(key))[key]};}
@@ -50,6 +56,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       return result;
     }
     if(message.type==='DOWNLOAD'&&noteTab)return backend('download',{feed:message.feed,quality:message.quality||''});
+    if(message.type==='ARTICLE_CAPTURE'&&articleTab)return backend('article-capture',{feed:message.feed});
+    if(message.type==='ARTICLE_DOWNLOAD'&&articleTab)return backend('article-download',{feed:message.feed,quality:message.quality||''});
     throw new Error('不支持的操作');
   })().then(data=>reply({ok:true,data})).catch(error=>reply({ok:false,error:error.message==='Failed to fetch'?'请先启动视频下载助手本地后台':error.message}));
   return true;
