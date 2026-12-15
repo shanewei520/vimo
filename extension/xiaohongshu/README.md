@@ -3,7 +3,7 @@
 首次安装请先阅读同目录的 `安装说明.txt`。本地服务启动后，也可打开 [逐步安装与连接教程](http://127.0.0.1:19865/#install-xiaohongshu)，按 Chrome / Edge 查看具体设置步骤。
 
 1. 保持视频下载助手本地服务运行，打开 <http://127.0.0.1:19865/dashboard>。
-2. 将 `xiaohongshu-extension-1.2.1.zip` 解压。在 Chrome 的 `chrome://extensions`（Edge 为 `edge://extensions`）打开「开发者模式」，选择「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的「ViMo视频下载助手」文件夹。
+2. 将 `xiaohongshu-extension-1.2.2.zip` 解压。在 Chrome 的 `chrome://extensions`（Edge 为 `edge://extensions`）打开「开发者模式」，选择「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的「ViMo视频下载助手」文件夹。
 3. 在装有插件的 Chrome / Edge 中打开本地后台，会自动完成连接，无需复制连接码。若仍未连接，可点击「工具与连接 → 连接浏览器插件」重试。连接后会保存本机状态。
 4. 刷新已打开的平台页面：
    - **小红书**：打开一条视频笔记，在视频底部播放控制栏或原生分享按钮旁点击下载。右键分享旁的图标可选择页面实际提供的画质。

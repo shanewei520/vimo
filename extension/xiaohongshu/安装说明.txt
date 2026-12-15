@@ -1,4 +1,4 @@
-ViMo 视频下载助手 v1.2.1 · 浏览器插件安装说明
+ViMo 视频下载助手 v1.2.2 · 浏览器插件安装说明
 
 浏览器中的逐步教程（先启动本地服务，再在浏览器打开）：
 http://127.0.0.1:19865/#install-xiaohongshu
@@ -6,7 +6,7 @@ http://127.0.0.1:19865/#install-xiaohongshu
 同一个插件同时支持小红书视频和公众号文章视频。
 
 1. 解压插件
-双击「xiaohongshu-extension-1.2.1.zip」。请保留解压后的「ViMo视频下载助手」文件夹，不要移动或删除。
+双击「xiaohongshu-extension-1.2.2.zip」。请保留解压后的「ViMo视频下载助手」文件夹，不要移动或删除。
 
 2. 打开浏览器的扩展管理页
 Chrome：将 chrome://extensions 复制到地址栏，按回车。

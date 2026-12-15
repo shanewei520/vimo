@@ -173,16 +173,25 @@
   function heartbeat(recognized, diagnostics = {}) {
     return request('heartbeat', { page: location.href, recognized, count: captured.size, diagnostics });
   }
+  function toastLayer() {
+    return document.fullscreenElement || document.webkitFullscreenElement || document.body;
+  }
+  function relocateToast() {
+    if (!toastHost) return;
+    const layer = toastLayer();
+    if (layer && toastHost.parentElement !== layer) layer.append(toastHost);
+  }
   function toast(text) {
     if (!document.body) return;
     clearTimeout(toastTimer);
+    const layer = toastLayer();
     if (!toastHost?.isConnected) {
       toastHost = document.createElement('div'); toastHost.id = '__vimo_article_toast';
       toastHost.style.cssText = 'position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:2147483647;pointer-events:none;max-width:calc(100vw - 36px);';
       const shadow = toastHost.attachShadow({ mode: 'open' });
       shadow.innerHTML = '<style>:host{pointer-events:none}span{display:block;box-sizing:border-box;padding:8px 14px;border-radius:8px;background:rgba(32,34,38,.94);color:#fff;box-shadow:0 3px 14px #0003;font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;text-align:center;white-space:normal;overflow-wrap:anywhere}</style><span role="status" aria-live="polite" aria-atomic="true"></span>';
-      document.body.append(toastHost);
-    }
+      layer.append(toastHost);
+    } else relocateToast();
     toastHost.shadowRoot.querySelector('span').textContent = text;
     toastTimer = setTimeout(() => { toastHost?.remove(); toastHost = null; toastTimer = null; }, 2000);
   }
@@ -379,6 +388,7 @@
       managedFullscreen.entered = true;
       dispatchFullscreenState(video || managedFullscreen.video, true);
     }
+    relocateToast();
     scheduleTick();
   }
   function deactivateManagedFullscreen(notify) {
@@ -394,6 +404,7 @@
     if (managedFullscreen) {
       if (active !== managedFullscreen.wrap) deactivateManagedFullscreen(managedFullscreen.entered);
       else confirmManagedFullscreen(managedFullscreen.wrap, managedFullscreen.video);
+      relocateToast();
       return;
     }
     if (active && /(?:^|\s)(?:js_mpvedio|page_video_wrapper)(?:\s|$)/.test(String(active.className || ''))) {
@@ -401,6 +412,7 @@
       activateManagedFullscreen(active, video);
       confirmManagedFullscreen(active, video);
     }
+    relocateToast();
   }
   function exitManagedFullscreen() {
     const exit = document.exitFullscreen || document.webkitExitFullscreen;

@@ -1,6 +1,6 @@
 {
   "name": "local-channels-saver",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "type": "module",
   "description": "ViMo 视频下载助手：微信视频号、公众号文章与小红书的本地下载工具、官网和统一后台",

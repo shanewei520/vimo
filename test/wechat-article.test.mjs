@@ -341,10 +341,16 @@ test('inline article player mounts in its native control bar and intercepts nati
   assert.equal(fixture.document.fullscreenElement,fixture.containers[0]);
   assert.equal(fixture.containers[0].classList.contains('vimo-article-fullscreen'),true);
   assert.equal(fixture.videos[0].events.includes('webkitbeginfullscreen'),true);
+  await controls[1].emit('click');
+  const fullscreenToast=fixture.document.getElementById('__vimo_article_toast');
+  assert.ok(fullscreenToast);
+  assert.equal(fullscreenToast.parentElement,fixture.containers[0],'toast belongs to the fullscreen top layer');
+  assert.match(fullscreenToast.shadowRoot.querySelector('span').textContent,/正在后台下载/);
   const nativeExit=fixture.frames[0].children[2];
   fixture.document.fire('click',{target:nativeExit,preventDefault(){},stopPropagation(){},stopImmediatePropagation(){}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(fixture.document.fullscreenElement,null);
   assert.equal(fixture.containers[0].classList.contains('vimo-article-fullscreen'),false);
   assert.equal(fixture.videos[0].events.includes('webkitendfullscreen'),true);
+  assert.equal(fixture.document.getElementById('__vimo_article_toast').parentElement,fixture.body,'active toast returns to the document after fullscreen');
 });
