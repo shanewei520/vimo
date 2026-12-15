@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 export const ROOT = fileURLToPath(new URL('../', import.meta.url));
-export const RELEASE_VERSION = '1.2.0';
-export const RELEASE_LABEL = 'v1.2.0';
+export const RELEASE_VERSION = '1.2.1';
+export const RELEASE_LABEL = 'v1.2.1';
 export const XHS_ARCHIVE_NAME = `xiaohongshu-extension-${RELEASE_VERSION}.zip`;
 export const WECHAT_ARCHIVE_NAME = `微信视频号下载工具-Mac-${RELEASE_LABEL}.zip`;
 export const INSTALLERS = Object.freeze({

@@ -2,6 +2,10 @@
 (() => {
   'use strict';
   if(typeof window==='undefined' || typeof document==='undefined')return;
+  // Official Account pages load a Channels asset from res.wx.qq.com. That
+  // script runs in the article's own origin, so the Channels bridge must stop
+  // here or two injected scripts would compete on the same page.
+  if(String(location.hostname||'').toLowerCase()==='mp.weixin.qq.com')return;
   const config=__LOCAL_CHANNELS_CONFIG__;
   const previous=window.__LOCAL_CHANNELS_SAVER__;
   if(previous?.revision && previous.revision===config.revision)return;

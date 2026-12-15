@@ -152,7 +152,11 @@ function bridgeFixture(){
   const document={
     body,documentElement:body,readyState:'complete',visibilityState:'visible',scripts:[],title:'公众号测试文章',
     querySelector(selector){if(selector==='.video_opr .opr_inner_fr'||selector==='.opr_inner_fr')return frame;if(selector==='.screenSize_control,.js_full_screen_control')return fullscreen;if(selector==='#activity-name')return {textContent:'公众号测试文章'};if(selector==='#js_name')return {textContent:'测试账号'};return null;},
-    querySelectorAll(selector){if(selector==='video')return [visibleVideo];return [];},
+    querySelectorAll(selector){
+      if(selector==='video')return [visibleVideo];
+      if(selector.includes('.opr_inner_fr'))return [frame];
+      return [];
+    },
     getElementById(id){function find(node){if(node.id===id&&node.isConnected)return node;for(const child of node.children){const hit=find(child);if(hit)return hit;}return null;}return find(body);},
     createElement:tag=>new Element(tag),addEventListener(){},removeEventListener(){},
   };
@@ -194,4 +198,153 @@ test('article bridge mounts a native text control, shows 2s toast, tracks progre
   await remounted.emit('click');assert.equal(fixture.requests.filter(item=>item.url.endsWith('download')).length,1,'in-progress click reuses the same task');
   const job=fixture.jobs.get('mp:0123456789abcdef01234567');job.status='done';job.exists=true;job.filename='article.mp4';await fixture.window.__VIMO_ARTICLE_BRIDGE__.pollJobs(true);
   assert.equal(remounted.children.find(child=>child.className==='play_setting').textContent,'完成');
+});
+
+function inlineArticleFixture(){
+  const intervals=[],timeouts=new Map(),requests=[],documentListeners=new Map(),windowListeners=new Map(),fullscreenCalls=[];
+  let sequence=0,document;
+  class Event {constructor(type,options={}){this.type=type;this.bubbles=!!options.bubbles;}}
+  class Element {
+    constructor(tag='div'){
+      this.tagName=tag.toUpperCase();this.children=[];this.parentElement=null;this.attributes={};this.listeners=new Map();
+      this.style={};this.dataset={};this.isConnected=false;this.disabled=false;this.textContent='';this.title='';this.id='';this._className='';this.events=[];
+      this.classList={
+        add:(...names)=>{const set=new Set(String(this._className).split(/\s+/).filter(Boolean));names.forEach(name=>set.add(name));this._className=[...set].join(' ');},
+        remove:(...names)=>{const set=new Set(String(this._className).split(/\s+/).filter(Boolean));names.forEach(name=>set.delete(name));this._className=[...set].join(' ');},
+        contains:name=>String(this._className).split(/\s+/).includes(name),
+      };
+    }
+    get className(){return this._className;}
+    set className(value){this._className=String(value||'');}
+    append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;markConnected(node,this.isConnected);this.children.push(node);}}
+    insertBefore(node,reference){node.remove();node.parentElement=this;markConnected(node,this.isConnected);const index=this.children.indexOf(reference);if(index<0)this.children.push(node);else this.children.splice(index,0,node);}
+    remove(){if(this.parentElement){this.parentElement.children=this.parentElement.children.filter(item=>item!==this);markConnected(this,false);}this.parentElement=null;}
+    setAttribute(name,value){this.attributes[name]=String(value);if(name==='id')this.id=String(value);}
+    getAttribute(name){return this.attributes[name]??null;}
+    hasAttribute(name){return Object.prototype.hasOwnProperty.call(this.attributes,name);}
+    addEventListener(type,callback){this.listeners.set(type,callback);}
+    removeEventListener(type){this.listeners.delete(type);}
+    dispatchEvent(event){
+      this.events.push(event.type);
+      let node=this;
+      while(node){node.listeners.get(event.type)?.(event);if(!event.bubbles)break;node=node.parentElement;}
+      return true;
+    }
+    async emit(type,extra={}){return this.listeners.get(type)?.({type,preventDefault(){},stopPropagation(){},...extra});}
+    contains(node){for(let current=node;current;current=current.parentElement)if(current===this)return true;return false;}
+    matches(selector){return matchesSelector(this,selector);}
+    closest(selector){for(let node=this;node;node=node.parentElement)if(matchesSelector(node,selector))return node;return null;}
+    querySelectorAll(selector){const result=[];const walk=node=>{for(const child of node.children){if(matchesSelector(child,selector))result.push(child);walk(child);}};walk(this);return result;}
+    querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+    getBoundingClientRect(){return this._rect||{width:24,height:24,top:10,left:10,right:34,bottom:34,toJSON(){return {x:10,y:10,width:24,height:24,top:10,left:10,right:34,bottom:34};}};}
+    attachShadow(){const owner=this;this.shadowRoot={querySelector(selector){return owner.shadowNodes?.get(selector)||null;},set innerHTML(html){owner.shadowNodes=new Map();if(html.includes('role="status"'))owner.shadowNodes.set('span',new Element('span'));}};return this.shadowRoot;}
+  }
+  class HTMLVideoElement extends Element {
+    constructor(){super('video');this.paused=false;this.ended=false;this.currentTime=3;this.currentSrc='';this.src='';this.readyState=4;}
+  }
+  function tokenMatches(node,token){
+    let value=token.trim();if(!value)return false;if(value==='*')return true;
+    if(value.startsWith('#'))return node.id===value.slice(1);
+    const attrs=[];value=value.replace(/\[([^\]]+)\]/g,(_match,body)=>{const equal=body.indexOf('=');const name=(equal<0?body:body.slice(0,equal)).trim();let expected=equal<0?null:body.slice(equal+1).trim().replace(/^['"]|['"]$/g,'');attrs.push([name,expected]);return '';});
+    for(const [name,expected] of attrs){if(!node.hasAttribute(name))return false;if(expected!==null&&String(node.getAttribute(name)).toLowerCase()!==expected.toLowerCase())return false;}
+    const tag=/^[a-z][a-z0-9-]*/i.exec(value)?.[0];
+    if(tag&&node.tagName.toLowerCase()!==tag.toLowerCase())return false;
+    if(tag)value=value.slice(tag.length);
+    for(const part of value.split('.').filter(Boolean))if(!node.classList.contains(part))return false;
+    return true;
+  }
+  function matchesSelector(node,selector){
+    return String(selector).split(',').some(group=>{
+      const parts=group.trim().split(/\s+/).filter(Boolean);if(!parts.length||!tokenMatches(node,parts.at(-1)))return false;
+      let current=node.parentElement;
+      for(let i=parts.length-2;i>=0;i--){while(current&&!tokenMatches(current,parts[i]))current=current.parentElement;if(!current)return false;current=current.parentElement;}
+      return true;
+    });
+  }
+  function markConnected(node,value){node.isConnected=value;for(const child of node.children||[])markConnected(child,value);}
+  const head=new Element('head'),body=new Element('body');body.isConnected=true;
+  const videoIds=['wxv_4826684625689346048','wxv_6698028532780875778'];
+  const videos=[],frames=[],containers=[];
+  for(let index=0;index<videoIds.length;index++){
+    const page=new Element('div');page.className='infinity-list__page';page.setAttribute('data-key',videoIds[index]);
+    const outer=new Element('div');outer.className='mp-video-player';page.append(outer);
+    const container=new Element('div');container.className='js_mpvedio page_video_wrapper';outer.append(container);
+    const pageVideo=new Element('div');pageVideo.className='js_page_video page_video page_video_skin-normal';container.append(pageVideo);
+    const inner=new Element('div');inner.className='js_inner inner not_fullscreen';pageVideo.append(inner);
+    const poster=new Element('div');poster.className='js_video_poster video_poster';inner.append(poster);
+    const video=new HTMLVideoElement();video.src='https://mpvideo.qpic.cn/video_'+index+'.f10002.mp4?vid='+videoIds[index];video.currentSrc=video.src;video._rect={width:640,height:360,top:index*100,left:20,right:660,bottom:index*100+360,toJSON(){return {x:20,y:index*100,width:640,height:360,top:index*100,left:20,right:660,bottom:index*100+360};}};poster.append(video);videos.push(video);
+    const bar=new Element('div');bar.className='js_control video_opr video_opr_sns';pageVideo.append(bar);
+    const barInner=new Element('div');barInner.className='opr_inner';bar.append(barInner);
+    const left=new Element('div');left.className='opr_inner_fl';barInner.append(left);
+    const frame=new Element('div');frame.className='opr_inner_fr';barInner.append(frame);
+    const rate=new Element('div');rate.className='play_setting_mode play_setting_mode__rate';frame.append(rate);
+    const fullscreen=new Element('div');fullscreen.className='screenSize_control js_full_screen_control full';frame.append(fullscreen);
+    body.append(page);frames.push(frame);containers.push(container);
+  }
+  document={
+    head,body,documentElement:body,readyState:'complete',visibilityState:'visible',scripts:[],title:'公众号测试文章',fullscreenElement:null,webkitFullscreenElement:null,
+    querySelector(selector){return body.querySelector(selector);},querySelectorAll(selector){return body.querySelectorAll(selector);},
+    getElementById(id){return [head,body].map(root=>root.id===id?root:root.querySelector('#'+id)).find(Boolean)||null;},
+    createElement:tag=>tag.toLowerCase()==='video'?new HTMLVideoElement():new Element(tag),
+    addEventListener(type,callback){documentListeners.set(type,callback);},removeEventListener(type){documentListeners.delete(type);},
+    fire(type,extra={}){documentListeners.get(type)?.(Object.assign(new Event(type,{bubbles:true}),extra));},
+    exitFullscreen(){document.fullscreenElement=null;document.webkitFullscreenElement=null;document.fire('fullscreenchange');return Promise.resolve();},
+  };
+  Element.prototype.requestFullscreen=function(){
+    fullscreenCalls.push(this);document.fullscreenElement=this;document.webkitFullscreenElement=this;document.fire('fullscreenchange');return Promise.resolve();
+  };
+  const jobs=new Map(),feedIds=new Map();
+  const fetch=async(url,options)=>{const payload=JSON.parse(options.body);requests.push({url,body:payload});let result={ok:true};
+    if(url.endsWith('capture')){for(const feed of payload.feeds||[])if(!feedIds.has(feed.videoId))feedIds.set(feed.videoId,'mp:'+String(feedIds.size+1).padStart(24,'0'));result={accepted:payload.feeds.map(feed=>feedIds.get(feed.videoId))};}
+    else if(url.endsWith('download')){let job=jobs.get(payload.id);if(!job){const feed=requests.flatMap(item=>item.url.endsWith('capture')?item.body.feeds:[]).find(item=>feedIds.get(item.videoId)===payload.id);job={id:'job-'+(jobs.size+1),feedId:payload.id,platform:'wechat_article',videoId:feed?.videoId,status:'downloading',bytes:10,total:100,quality:''};jobs.set(payload.id,job);}result={...job};}
+    else if(url.endsWith('jobs'))result={jobs:[...jobs.values()].map(job=>({...job}))};
+    else if(url.endsWith('heartbeat'))result={ok:true,revision:'r1'};
+    return {ok:true,json:async()=>result};
+  };
+  const window={fetch,innerWidth:1000,innerHeight:700,Element,HTMLVideoElement,Event,addEventListener(type,callback){windowListeners.set(type,callback);},removeEventListener(type){windowListeners.delete(type);},
+    msg_title:'公众号测试文章',nickname:'测试账号',parent:null,location:{},document,
+    __videoPageInfos:videoIds.map((videoId,index)=>({video_id:videoId,content_noencode:'说明'+index,mp_video_trans_info:[{format_id:'10002',width:1920,height:1080,video_quality_wording:'超清',url:'https://mpvideo.qpic.cn/video_'+index+'.f10002.mp4?vid='+videoId}]}))};
+  window.parent=window;
+  const location={hostname:'mp.weixin.qq.com',pathname:'/s/test',search:'',href:'https://mp.weixin.qq.com/s/test',reload(){}};window.location=location;
+  const context=vm.createContext({window,document,location,fetch,URL,URLSearchParams,Node:class{},Event,innerWidth:1000,innerHeight:700,console,
+    setInterval:(callback,ms)=>{const id=++sequence;intervals.push({id,callback,ms});return id;},clearInterval(){},setTimeout:(callback,ms)=>{const id=++sequence;timeouts.set(id,{callback,ms});return id;},clearTimeout:id=>timeouts.delete(id),
+    MutationObserver:class{constructor(callback){this.callback=callback;}observe(){}disconnect(){}},Promise,Date,Map,Set});
+  vm.runInContext(fs.readFileSync(new URL('../extension/xiaohongshu/article-parser.js',import.meta.url),'utf8'),context);
+  window.VimoWechatArticleParser=vm.runInContext('globalThis.VimoWechatArticleParser',context);
+  vm.runInContext(fs.readFileSync(new URL('../public/article-bridge.js',import.meta.url),'utf8').replace('__LOCAL_ARTICLE_CONFIG__',JSON.stringify({base:'https://mp.weixin.qq.com/local/',token:'fixture',manager:'http://127.0.0.1/',revision:'r1'})),context);
+  return {window,document,body,videos,frames,containers,jobs,feedIds,intervals,timeouts,requests,fullscreenCalls};
+}
+
+test('inline article player mounts in its native control bar and intercepts native video fullscreen',async()=>{
+  const fixture=inlineArticleFixture();await new Promise(resolve=>setImmediate(resolve));
+  const bridge=fixture.window.__VIMO_ARTICLE_BRIDGE__;
+  await bridge.sync();bridge.tick();
+  const controls=fixture.document.querySelectorAll('.vimo-article-download');
+  assert.equal(controls.length,2);
+  for(let index=0;index<2;index++){
+    const host=controls[index],frame=fixture.frames[index];
+    assert.equal(host.parentElement,frame);
+    assert.equal(frame.children.indexOf(host),1,'download is placed before the native fullscreen control');
+    assert.equal(frame.children[2].className.includes('screenSize_control'),true);
+    assert.equal(host.children.find(child=>child.className==='play_setting').textContent,'下载');
+  }
+  assert.deepEqual([...fixture.feedIds.keys()],['wxv_4826684625689346048','wxv_6698028532780875778']);
+  const secondFeed=fixture.requests.flatMap(item=>item.url.endsWith('capture')?item.body.feeds:[]).find(feed=>feed.videoId==='wxv_6698028532780875778');
+  assert.equal(secondFeed.specs[0].fileFormat,'10002');
+  await controls[1].emit('click');await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+  const started=fixture.requests.filter(item=>item.url.endsWith('download'));
+  assert.equal(started.length,1);
+  assert.equal(fixture.jobs.get(started[0].body.id).videoId,'wxv_6698028532780875778');
+  await fixture.videos[0].requestFullscreen();
+  assert.equal(fixture.fullscreenCalls.length,1);
+  assert.equal(fixture.fullscreenCalls[0],fixture.containers[0],'fullscreen is delegated to the complete player, not the bare video element');
+  assert.equal(fixture.document.fullscreenElement,fixture.containers[0]);
+  assert.equal(fixture.containers[0].classList.contains('vimo-article-fullscreen'),true);
+  assert.equal(fixture.videos[0].events.includes('webkitbeginfullscreen'),true);
+  const nativeExit=fixture.frames[0].children[2];
+  fixture.document.fire('click',{target:nativeExit,preventDefault(){},stopPropagation(){},stopImmediatePropagation(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(fixture.document.fullscreenElement,null);
+  assert.equal(fixture.containers[0].classList.contains('vimo-article-fullscreen'),false);
+  assert.equal(fixture.videos[0].events.includes('webkitendfullscreen'),true);
 });

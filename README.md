@@ -3,16 +3,16 @@
 ViMo 在微信视频号、微信公众号文章和视频播放器的原生操作栏加入下载入口，也支持在网页后台粘贴小红书视频或公开公众号文章网址下载。视频由本机服务保存，在同一个后台查看浏览记录、下载进度和文件。
 
 - 公开官网：<https://shanewei520.github.io/vimo/>
-- 桌面与插件下载：<https://github.com/shanewei520/vimo/releases/tag/v1.2.0>
+- 桌面与插件下载：<https://github.com/shanewei520/vimo/releases/tag/v1.2.1>
 - 本机官网：<http://127.0.0.1:19865/>
 - 后台：<http://127.0.0.1:19865/dashboard>
 - 微信视频号与公众号文章：Mac 微信客户端通过受限本地代理接入；Chrome / Edge 插件也支持公众号文章播放器。
 - 小红书：Chrome / Edge 的 Manifest V3 扩展，无需额外代理或证书。
 - Windows 微信客户端的真实接入仍待实机验证；Windows 浏览器插件与桌面构建由同一份源码生成。
 
-官网品牌为「ViMo」；当前 v1.2.0 桌面安装包名为「视频下载助手」，浏览器插件显示为「ViMo 视频下载助手」。
+官网品牌为「ViMo」；当前 v1.2.1 桌面安装包名为「视频下载助手」，浏览器插件显示为「ViMo 视频下载助手」。
 
-## 安装与运行（v1.2.0 桌面内测版）
+## 安装与运行（v1.2.1 桌面内测版）
 
 工具无需注册或登录账号。微信视频号和公众号文章沿用电脑微信或浏览器当前登录状态；小红书仅在平台要求时登录自己的账号。
 
@@ -35,7 +35,7 @@ ViMo 在微信视频号、微信公众号文章和视频播放器的原生操作
 
 后台可打开文件夹，或在 Finder / Windows 资源管理器中定位文件。本机记录、配对和证书存于 macOS 的 `~/Library/Application Support/VideoSaver` 或 Windows 的 `%APPDATA%/VideoSaver`，更新程序保留记录，不放在安装目录中。源码模式仍使用项目的 `.local/`。
 
-**升级提示**：v1.2.0 为本机代理新增 `mp.weixin.qq.com`，会生成并信任新的受限根证书。旧版证书会保留在数据目录，供「移除本机证书」时一并清理。升级后需在后台重新执行一次「启用微信接入」，然后完全退出（⌘Q）并重新打开微信。
+**升级提示**：v1.2.1 修复了公众号文章内联播放器没有挂载入口，以及全屏时只显示浏览器原生控件的问题。更新后重启桌面应用并刷新文章即可，无需重新授权已安装的本地证书。若从 v1.1 或更早版本升级到 v1.2，本机代理才需要新增 `mp.weixin.qq.com` 证书与分流：在后台重新执行一次「启用微信接入」，然后完全退出（⌘Q）并重新打开微信。
 
 **分发状态**：安装包自带运行环境；当前仅使用 Mac ad-hoc 签名，未做 Developer ID 签名、公证或 Windows Authenticode 签名。收到系统来源提示时需按正常系统流程确认。没有正式签名身份，不能保证陌生电脑上的无提示安装体验。Windows 接入仍需实机验收；自动化与宿主模拟结果不等同于 Windows 微信真实下载验证。
 
@@ -45,7 +45,9 @@ ViMo 在微信视频号、微信公众号文章和视频播放器的原生操作
 
 在 Mac 微信中打开 `https://mp.weixin.qq.com/s/...` 文章并播放文章内视频。本地接入会识别播放器内的媒体信息，并在原生控制栏「倍速 / 全屏」旁加入与原生样式一致的「下载」文字按钮。点击后显示约 2 秒提示，下载进度在后台持续更新；切换视频或回到同一条视频不会重复创建相同任务。
 
-在 Chrome / Edge 中打开同一篇文章时，需要安装并连接 v1.2.0 浏览器插件。插件支持跨 frame 的播放器页面，并从文章父页面读取视频信息。公开文章也可在后台粘贴网址识别；若微信返回验证页，请使用微信或已连接插件的浏览器打开并播放文章视频。
+文章播放器的全屏按钮会接管浏览器原生视频全屏，使完整的文章播放器与原生样式控制栏一起进入全屏；因此全屏下同样会显示「下载 / 进度 / 完成」按钮，并通过右下角全屏图标、Esc 或浏览器退出全屏操作返回文章。多视频文章按当前可见播放器及其 `data-key` / 媒体路径匹配视频，不会把预加载视频误当成当前视频。
+
+在 Chrome / Edge 中打开同一篇文章时，需要安装并连接 v1.2.1 浏览器插件。插件支持跨 frame 的播放器页面，并从文章父页面读取视频信息。公开文章也可在后台粘贴网址识别；若微信返回验证页，请使用微信或已连接插件的浏览器打开并播放文章视频。
 
 文章里直接上传的视频保存为 MP4；文章里插入的视频号卡片请在视频号页面下载。画质、清晰度名称和服务器返回范围以文章实际提供的内容为准。
 
@@ -91,11 +93,11 @@ npm run package:windows # Windows x64 NSIS EXE
 npm run export:site   # 本地静态官网（需先有全部安装包）
 ```
 
-`dist/xiaohongshu-extension-1.2.0.zip` 为跨平台浏览器插件包，内部文件夹为「ViMo视频下载助手」。`dist/installers/` 提供 v1.2.0 的 Mac arm64 / x64 / universal DMG 和 Windows x64 EXE；官网使用 `/downloads/mac-arm64`、`/downloads/mac-x64`、`/downloads/mac-universal`、`/downloads/windows-x64` 与 `/downloads/xiaohongshu-extension.zip`。仅扩展 ZIP 被内嵌到桌面应用，完整安装包由构建目录 / 公网静态站分发，应用内不重复嵌套整套安装包。下载端点不动态触发构建。
+`dist/xiaohongshu-extension-1.2.1.zip` 为跨平台浏览器插件包，内部文件夹为「ViMo视频下载助手」。`dist/installers/` 提供 v1.2.1 的 Mac arm64 / x64 / universal DMG 和 Windows x64 EXE；官网使用 `/downloads/mac-arm64`、`/downloads/mac-x64`、`/downloads/mac-universal`、`/downloads/windows-x64` 与 `/downloads/xiaohongshu-extension.zip`。仅扩展 ZIP 被内嵌到桌面应用，完整安装包由构建目录 / 公网静态站分发，应用内不重复嵌套整套安装包。下载端点不动态触发构建。
 
 CI 在 `.github/workflows/desktop.yml`：Mac / Windows 原生构建、语法检查、自动测试与产物上传。可以手动触发，或推送 `v*` 标签；安装包通过 GitHub Release 分发，官网由 GitHub Pages 提供。
 
-测试覆盖微信回归、解码、受限代理、配对身份验证、跨站拒绝、当前笔记提取、平台 CDN 隔离、画质、真实文件写入、去重和持久化，以及公众号文章解析、播放器注入、原生按钮位置、2 秒提示、共享队列、响应范围校验和下载文件写入。自动测试的媒体为本地样本；实际微信、小红书浏览器安装与下载需另行验收。
+测试覆盖微信回归、解码、受限代理、配对身份验证、跨站拒绝、当前笔记提取、平台 CDN 隔离、画质、真实文件写入、去重和持久化，以及公众号文章解析、内联播放器原生按钮挂载、双视频匹配、全屏容器接管、2 秒提示、共享队列、响应范围校验和下载文件写入。自动测试的媒体为本地样本；实际微信、小红书浏览器安装与下载需另行验收。
 
 主要文件：`src/server.mjs`（统一后台）、`src/wechat-article.mjs`（公众号文章解析）、`public/article-bridge.js`（公众号原生入口）、`public/bridge.js`（视频号原生入口）、`public/index.html`（官网）、`public/dashboard.*`（管理界面）、`extension/xiaohongshu/`（小红书与公众号浏览器扩展）、`src/extension-gateway.mjs`（配对）、`scripts/package.mjs`（安装包）。
 
@@ -107,7 +109,7 @@ CI 在 `.github/workflows/desktop.yml`：Mac / Windows 原生构建、语法检�
 
 ## 可审阅的跨平台发布目录
 
-最终安装包固定在 `dist/releases/1.2.0/installers/`，插件与 SHA-256 清单在其上级目录，避免共享构建目录被其他任务重打包时影响已验证发布。`website/index.html` 为 GitHub Pages 的单文件官网；仅包含公开页面、品牌图片和安装包链接，不包含本地管理 API、配对、证书或下载记录。
+最终安装包固定在 `dist/releases/1.2.1/installers/`，插件与 SHA-256 清单在其上级目录，避免共享构建目录被其他任务重打包时影响已验证发布。`website/index.html` 为 GitHub Pages 的单文件官网；仅包含公开页面、品牌图片和安装包链接，不包含本地管理 API、配对、证书或下载记录。
 
 Mac 通用版是真实的 x86_64 + arm64 Mach-O 双架构应用，用于浏览器无法判定芯片时直接下载。Mac 的三个包通过签名与镜像校验；Windows 为 x64 NSIS 安装包，仍待 Windows 实机业务验收。正式签名 / 公证尚未完成，因此按内测版分发。
 

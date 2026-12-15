@@ -30,6 +30,13 @@ test('page bridge preserves uint64 metadata and only forwards normalized media f
 test('bridge is a no-op inside a web worker',()=>{
   assert.doesNotThrow(()=>vm.runInNewContext(source.replace('__LOCAL_CHANNELS_CONFIG__','{}'),{}));
 });
+test('Channels bridge stays out of Official Account article pages',()=>{
+  let touched=false;
+  const target={fetch(){touched=true;}};
+  const context=vm.createContext({window:target,document:{},location:{hostname:'mp.weixin.qq.com'},XMLHttpRequest:class{}});
+  vm.runInContext(source.replace('__LOCAL_CHANNELS_CONFIG__',JSON.stringify({base:'https://channels.weixin.qq.com/local/',token:'fixture',manager:'http://127.0.0.1/'})),context);
+  assert.equal(target.__LOCAL_CHANNELS_SAVER__,undefined);assert.equal(touched,false);
+});
 test('blob playback is matched to visible description, never to the last preloaded clip',async()=>{
   const timers=[],requests=[];
   const bounds=()=>({width:320,height:400,left:0,right:320,top:0,bottom:400});
