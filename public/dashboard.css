@@ -48,3 +48,5 @@ body{background:linear-gradient(145deg,#f6f9ff,#fff 42%,#f1f7ff)}.site-header{mi
 #pair-dialog:focus,#pair-dialog:focus-visible{outline:none}.dialog-close:focus-visible{background:#edf1f5;color:var(--ink);text-decoration:none;filter:none}.link-controls input:focus,.link-controls input:focus-visible{outline:none;box-shadow:none;border-color:#a2afbe}
 
 .connection-options{margin-top:12px}.connection-options>summary{display:flex;align-items:center;min-height:44px;width:fit-content;gap:8px;font-size:12px;color:var(--muted);cursor:pointer}.connection-options>.tool-actions{padding-top:8px}
+.job-folder-status{color:#a12d39;font-size:11px;overflow-wrap:anywhere}
+.job-folder-status:empty{display:none}
