@@ -55,6 +55,26 @@ test('blob playback is matched to visible description, never to the last preload
   const heartbeat=requests.find(r=>r.url.endsWith('heartbeat')).body;
   assert.equal(heartbeat.recognized,true);assert.equal(heartbeat.diagnostics.currentId,'playing');
 });
+test('current slide context wins over a stale Vue preload feed',async()=>{
+  const timers=[],requests=[];
+  const bounds=()=>({width:720,height:640,left:0,right:720,top:0,bottom:640});
+  const video={paused:false,ended:false,currentTime:4,readyState:4,currentSrc:'blob:https://channels.weixin.qq.com/current',getBoundingClientRect:bounds,parentElement:null};
+  const slide={className:'slides-item h-full w-full',innerText:'Palantir Ontology 官方 本体设计最佳实践 Ontology design: Best practices',textContent:'Palantir Ontology 官方 本体设计最佳实践 Ontology design: Best practices',getBoundingClientRect:bounds,parentElement:null,attributes:[],dataset:{}};
+  video.parentElement=slide;
+  const send=async(url,options)=>{const body=JSON.parse(options.body);requests.push({url,body});return {ok:true,json:async()=>({accepted:(body.feeds||[]).map(f=>f.id)}),headers:{get:()=>null}};};
+  class XHR{open(){}addEventListener(){}}
+  const document={body:null,readyState:'loading',visibilityState:'visible',querySelectorAll:selector=>selector==='video'?[video]:[],addEventListener(){}};
+  const context=vm.createContext({window:{fetch:send,addEventListener(){}},document,video,slide,XMLHttpRequest:XHR,Node:class{},URL,location:{pathname:'/web/pages/home',href:'https://channels.weixin.qq.com/web/pages/home'},getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1',zIndex:'0'}),setInterval:(callback,ms)=>timers.push({callback,ms}),setTimeout,innerHeight:800,innerWidth:1000,console});
+  vm.runInContext(source.replace('__LOCAL_CHANNELS_CONFIG__',JSON.stringify({base:'https://channels.weixin.qq.com/local/',token:'fixture',manager:'http://127.0.0.1/'})),context);
+  const fixtures=[{id:'playing',title:'Palantir Ontology 官方 本体设计最佳实践 Ontology design: Best practices'},{id:'preloaded',title:'多数人以为 FDE 就只是把工程师派到客户现场'}].map(f=>({id:f.id,objectDesc:{mediaType:4,description:f.title,media:[{url:'https://finder.video.qq.com/'+f.id,decodeKey:'1'}]}}));
+  vm.runInContext(`JSON.parse(${JSON.stringify(JSON.stringify(fixtures))})`,context);
+  vm.runInContext(`slide.__vueParentComponent={props:{feed:${JSON.stringify(fixtures[1])}}};`,context);
+  timers.find(t=>t.ms===1500).callback();
+  await timers.find(t=>t.ms===5000).callback();
+  const heartbeat=requests.find(r=>r.url.endsWith('heartbeat')).body;
+  assert.equal(heartbeat.diagnostics.currentId,'playing');
+  assert.ok(heartbeat.diagnostics.currentTitle.includes('Palantir Ontology'));
+});
 test('viewed list excludes preload-only, paused, hidden and offscreen videos',async()=>{
   const timers=[],requests=[];
   let position={width:320,height:400,left:0,right:320,top:0,bottom:400};

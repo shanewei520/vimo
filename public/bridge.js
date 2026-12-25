@@ -100,9 +100,20 @@
     return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;
   }
   function videoElement() {
-    return [...document.querySelectorAll('video')].filter(v=>{
-      const r=v.getBoundingClientRect();return r.width>40 && r.height>40 && r.bottom>0 && r.top<innerHeight;
-    }).sort((a,b)=>Number(!b.paused)-Number(!a.paused) || b.getBoundingClientRect().width*b.getBoundingClientRect().height-a.getBoundingClientRect().width*a.getBoundingClientRect().height)[0];
+    const candidates=[...document.querySelectorAll('video')].filter(v=>{
+      const r=v.getBoundingClientRect();return r.width>40 && r.height>40 && r.bottom>0 && r.top<innerHeight && r.right>0 && r.left<innerWidth;
+    });
+    const score=v=>{
+      const r=v.getBoundingClientRect();
+      const intersection=Math.max(0,Math.min(r.right,innerWidth)-Math.max(r.left,0))*Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(r.top,0));
+      const area=Math.max(1,r.width*r.height), visibleArea=Math.min(area,innerWidth*innerHeight);
+      const ratio=intersection/visibleArea;
+      const playing=!v.paused&&!v.ended&&v.readyState>=2;
+      const time=Number(v.currentTime)>0.25?1:0;
+      let z=0;try{z=Number.parseInt(getComputedStyle(v).zIndex,10)||0;}catch{}
+      return Number(playing)*1000000+ratio*100000+time*10000+z*100+area;
+    };
+    return candidates.sort((a,b)=>score(b)-score(a))[0];
   }
   function matchURL(a,b) {
     try {
@@ -112,16 +123,55 @@
       return key?key===y.searchParams.get('encfilekey'):x.origin+x.pathname===y.origin+y.pathname && x.search===y.search;
     }catch{return false;}
   }
+  function videoContext(video) {
+    if(!video)return {roots:[],texts:[],attributes:[]};
+    const roots=[],texts=[],attributes=[];
+    let node=video;
+    for(let depth=0;node&&depth<10;depth++,node=node.parentElement) {
+      const cls=String(node.className||'');
+      if(depth===0||/(^|[-_ ])(?:slides-item|swiper-slide|feed-item|feed-video)(?:[-_ ]|$)/i.test(cls)||node.dataset?.objectId||node.dataset?.feedId||node.dataset?.key) roots.push(node);
+      try {
+        const text=String(node.innerText||node.textContent||'').trim();
+        if(text&&text.length<8000)texts.push(text);
+        for(const attr of [...(node.attributes||[])])if(attr.value&&attr.value.length<400)attributes.push(attr.value);
+      }catch{}
+    }
+    return {roots,texts,attributes};
+  }
+  function matchVideoContext(video) {
+    const context=videoContext(video), normalized=s=>String(s||'').normalize('NFKC').replace(/\s+/g,'').toLowerCase();
+    const text=normalized(context.texts.join('\n')), attrs=normalized(context.attributes.join('\n'));
+    if(!text&&!attrs)return null;
+    const scored=[];
+    for(const feed of feeds.values()) {
+      const title=normalized(feed.title), author=normalized(feed.author);
+      if(!title)continue;
+      let score=0;
+      if(attrs.includes(normalized(feed.id)))score+=1000;
+      if(text.includes(title))score+=900;
+      for(const part of [title.slice(0,72),title.slice(0,36),title.slice(0,18)])if(part.length>=6&&text.includes(part))score=Math.max(score,700+part.length);
+      const words=[...title.matchAll(/[a-z0-9]{3,}|[\u4e00-\u9fff]{2,}/gi)].map(x=>x[0]);
+      const unique=[...new Set(words)].filter(x=>x.length>=2);
+      let hits=0;for(const word of unique)if(text.includes(word))hits++;
+      if(unique.length)score+=Math.min(260,Math.round(hits/unique.length*260));
+      if(author&&text.includes(author))score+=40;
+      if(score)scored.push({feed,score,hits,words:unique.length});
+    }
+    scored.sort((a,b)=>b.score-a.score);
+    return scored.length&&(scored.length===1||scored[0].score>scored[1].score+25)?scored[0].feed:null;
+  }
   function current() {
     const video=videoElement();
     if(!video) return null;
     const source=video.currentSrc||video.src;
     const matched=[...feeds.values()].filter(f=>matchURL(source,f.url));
     if(matched.length===1) return matched[0];
-    if(focusedId && feeds.has(focusedId))return feeds.get(focusedId);
-    if(activeIds.size===1) return feeds.get([...activeIds][0])||null;
+    const byContext=matchVideoContext(video);
+    if(byContext)return byContext;
     const byText=matchVisibleDescription();
     if(byText)return byText;
+    if(focusedId && feeds.has(focusedId))return feeds.get(focusedId);
+    if(activeIds.size===1) return feeds.get([...activeIds][0])||null;
     const pageId=new URL(location.href).searchParams.get('objectId');
     if(pageId && feeds.has(pageId)) return feeds.get(pageId);
     // Never guess from the last preloaded clip: a lone item is the only fallback.
@@ -386,8 +436,10 @@
     readVisibleStats(feed);
     recordViewed(video,feed);
     for(let i=0;parent&&i<8;i++,parent=parent.parentElement)parents.push(String(parent.className||parent.tagName).slice(0,180));
+    const context=videoContext(video), contextText=String(context.texts?.join(' ')||'').replace(/\s+/g,' ').slice(0,500);
     diagnostics={controlMounted:!!host?.isConnected,videoCount:document.querySelectorAll('video').length,visibleVideo:!!video,
       sourceType:String(video?.currentSrc||video?.src||'').split(':')[0],focused:!!focusedId,activeCount:activeIds.size,currentId:feed?.id||null,viewedIds:[...viewed.keys()],
+      currentTitle:feed?.title?.slice(0,180)||null,videoContext:contextText,
       videoParents:parents,opItemCount:document.querySelectorAll('.op-item').length,
       barClasses:[...document.querySelectorAll('[class*="interact"], [class*="opr"]')].filter(visible).slice(0,16).map(el=>String(el.className).slice(0,160)),
       control:host?.isConnected?{rect:host.getBoundingClientRect().toJSON(),color:getComputedStyle(host).color,display:getComputedStyle(host).display,opacity:getComputedStyle(host).opacity,
